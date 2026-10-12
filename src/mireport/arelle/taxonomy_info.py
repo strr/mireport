@@ -37,6 +37,7 @@ from mireport.arelle.taxonomy_extraction import (
     writeDataFile,
 )
 from mireport.arelle.taxonomy_info_run import TaxonomyInfoRunRegistry
+from mireport.arelle.tuple_findings import tuple_diagnostics
 from mireport.entrypoints import entryPointSetOf
 from mireport.exceptions import TaxonomyException
 from mireport.version import VersionInformationTuple
@@ -176,6 +177,8 @@ def _runTaxonomyInfo(
         return
     pdata.Taxonomy.update(taxonomy)
     for diagnostic in invalid_fact_diagnostics(modelXbrl):
+        extractor.diagnostics.emit(diagnostic)
+    for diagnostic in tuple_diagnostics(modelXbrl):
         extractor.diagnostics.emit(diagnostic)
     if options.utrValidate:
         cntlr.addToLog("UTR validation is on so attempting to process UTR entries")
