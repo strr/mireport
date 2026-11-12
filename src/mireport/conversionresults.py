@@ -176,7 +176,7 @@ class Message:
         )
 
     def toDict(self) -> dict:
-        d = {
+        d: dict[str, object] = {
             "m": str(self.messageText),
             "s": self.severity.name,
             "mt": self.messageType.name,

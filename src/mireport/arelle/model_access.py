@@ -344,8 +344,9 @@ class ValidatedModel:
             for key, cls in kinds:
                 if isinstance(obj, cls):
                     counts[key] = counts.get(key, 0) + 1
-                    if obj.modelDocument is not None:
-                        linkbases.add(obj.modelDocument.uri)
+                    document = getattr(obj, "modelDocument", None)
+                    if document is not None:
+                        linkbases.add(document.uri)
                     break
         if not counts:
             return {}
