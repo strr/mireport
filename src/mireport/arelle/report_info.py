@@ -207,6 +207,7 @@ class ArelleReportProcessor:
         self,
         *,
         calcs: str = "c11r",
+        formulaAction: str | None = None,
         plugins: Sequence[str] = (),
         pluginOptions: dict | None = None,
     ) -> RuntimeOptions:
@@ -227,6 +228,7 @@ class ArelleReportProcessor:
             pluginOptions=pluginOptions if pluginOptions is not None else {},
             validate=True,
             calcs=calcs,
+            formulaAction=formulaAction,
             utrValidate=True,
             validateDuplicateFacts="inconsistent",
             showOptions=False,
@@ -270,7 +272,10 @@ class ArelleReportProcessor:
         write the report as xBRL-JSON (result.xbrl_json). This is Arelle's JSON, for a
         report whatever produced it; ours comes from mireport.xbrljson_writer."""
         jsonBytesIO = BytesIO()
+        # The facts are the point here, not validation messages: formulas only
+        # add time.
         options = self._makeOptions(
+            formulaAction="none",
             plugins=[INLINE_DOCUMENT_SET_PLUGIN, "saveLoadableOIM"],
             pluginOptions={"saveLoadableOIM": "report.json"},
         )
