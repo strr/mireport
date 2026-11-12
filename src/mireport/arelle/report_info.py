@@ -10,13 +10,19 @@ from time import perf_counter_ns
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
     from typing import BinaryIO
 
 from arelle import PackageManager, PluginManager
 from arelle.api.Session import Session
 from arelle.CntlrCmdLine import RuntimeOptions
 
+from mireport.arelle.capabilities import (
+    ArelleCapability,
+    default_plugin_directory,
+    detect_capabilities,
+    plugins_for,
+)
 from mireport.arelle.support import (
     ArelleProcessingResult,
     ArelleRelatedException,
@@ -114,12 +120,33 @@ class ArelleReportProcessor:
         taxonomyPackages: list[Path] | None = None,
         workOffline: bool = True,
         cacheDirectory: Path | None = None,
+        pluginDirectory: Path | None = None,
+        capabilities: Iterable[ArelleCapability] | None = None,
     ):
+        """`capabilities` names what every report needs from Arelle; left as None,
+        each report's own content decides (see `detect_capabilities`). Plug-ins that
+        Arelle does not bundle are found under `pluginDirectory`, by default the
+        directory named by MIREPORT_ARELLE_PLUGINS."""
         self.workOffline = bool(workOffline)
         self.cacheDirectory = cacheDirectory
+        self.pluginDirectory = pluginDirectory
+        self.capabilities: frozenset[ArelleCapability] | None = (
+            None if capabilities is None else frozenset(capabilities)
+        )
         self.taxonomyPackages: list[Path] = []
         if taxonomyPackages is not None:
             self.taxonomyPackages.extend(taxonomyPackages)
+
+    def _plugins(self, source: FilelikeAndFileName, *always: str) -> list[str]:
+        """The plug-ins a run needs: `always`, then those for the report's
+        capabilities, each once."""
+        capabilities = (
+            detect_capabilities(source)
+            if self.capabilities is None
+            else self.capabilities
+        )
+        directory = self.pluginDirectory or default_plugin_directory()
+        return list(dict.fromkeys([*always, *plugins_for(capabilities, directory)]))
 
     def _run(
         self,
@@ -247,7 +274,7 @@ class ArelleReportProcessor:
         the document set plug-in is enabled."""
         options = self._makeOptions(
             calcs="none" if disableCalculationValidation else "c11r",
-            plugins=[INLINE_DOCUMENT_SET_PLUGIN],
+            plugins=self._plugins(source, INLINE_DOCUMENT_SET_PLUGIN),
         )
         return self._run(source, options)
 
@@ -276,7 +303,9 @@ class ArelleReportProcessor:
         report whatever produced it; ours comes from mireport.xbrljson_writer."""
         return self._generateXbrlJson(
             source,
-            plugins=[INLINE_DOCUMENT_SET_PLUGIN, "saveLoadableOIM"],
+            plugins=self._plugins(
+                source, INLINE_DOCUMENT_SET_PLUGIN, "saveLoadableOIM"
+            ),
             pluginOptions={"saveLoadableOIM": "report.json"},
         )
 
@@ -293,11 +322,12 @@ class ArelleReportProcessor:
         try:
             result = self._generateXbrlJson(
                 source,
-                plugins=[
+                plugins=self._plugins(
+                    source,
                     INLINE_DOCUMENT_SET_PLUGIN,
                     "saveLoadableOIM",
                     taxonomy_info.__file__,
-                ],
+                ),
                 pluginOptions={
                     "saveLoadableOIM": "report.json",
                     "taxonomyDataFile": str(taxonomyDataFile),
@@ -346,7 +376,7 @@ class ArelleReportProcessor:
     ) -> ArelleProcessingResult:
         viewerBytesIO = BytesIO()
         options = self._makeOptions(
-            plugins=[INLINE_DOCUMENT_SET_PLUGIN, "ixbrl-viewer"],
+            plugins=self._plugins(source, INLINE_DOCUMENT_SET_PLUGIN, "ixbrl-viewer"),
             pluginOptions={
                 "saveViewerDest": viewerBytesIO,
                 "viewer_feature_review": False,

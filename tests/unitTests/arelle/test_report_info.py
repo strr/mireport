@@ -13,6 +13,7 @@ from typing import Any, BinaryIO
 import pytest
 from arelle.CntlrCmdLine import RuntimeOptions
 
+from mireport.arelle.capabilities import ArelleCapability, MissingPluginError
 from mireport.arelle.report_info import (
     INLINE_DOCUMENT_SET_PLUGIN,
     ArelleReportProcessor,
@@ -83,6 +84,24 @@ class TestFilesFromResponseZip:
             _filesFromResponseZip(makeZip({}), "test thing")
 
 
+def plainPackage() -> FilelikeAndFileName:
+    return FilelikeAndFileName(fileContent=makeZip({}).getvalue(), filename="r.xbri")
+
+
+def inlinePackage(*, sec: bool = False, documents: int = 1) -> FilelikeAndFileName:
+    ixt = (
+        "http://www.sec.gov/inlineXBRL/transformation/2015-08-31"
+        if sec
+        else "http://www.xbrl.org/inlineXBRL/transformation/2020-02-12"
+    )
+    doc = (
+        f'<html xmlns="http://www.w3.org/1999/xhtml" '
+        f'xmlns:ix="http://www.xbrl.org/2013/inlineXBRL" xmlns:ixt="{ixt}"/>'
+    ).encode()
+    stream = makeZip({f"r/reports/{n}.htm": doc for n in range(documents)})
+    return FilelikeAndFileName(fileContent=stream.getvalue(), filename="r.xbri")
+
+
 class TestMakeOptions:
     def makeProcessor(self, **kwargs: Any) -> ArelleReportProcessor:
         return ArelleReportProcessor(
@@ -137,7 +156,7 @@ class TestMakeOptions:
         monkeypatch.setattr(processor, "_run", fakeRun)
         for call in (processor.generateXbrlJson, processor.validateReportPackage):
             with pytest.raises(StopIteration):
-                call(object())  # type: ignore[arg-type]
+                call(plainPackage())
         jsonOptions, validateOptions = seen
         assert jsonOptions.formulaAction == "none"
         assert validateOptions.formulaAction is None
@@ -247,7 +266,7 @@ class TestPlugins:
         monkeypatch.setattr(processor, "_run", fakeRun)
         target = tmp_path / "taxonomy.json"
         with pytest.raises(StopIteration):
-            processor.generateXbrlJsonWithTaxonomy(object(), target)  # type: ignore[arg-type]
+            processor.generateXbrlJsonWithTaxonomy(plainPackage(), target)
         (options,) = seen
         assert options.plugins.split("|") == [
             INLINE_DOCUMENT_SET_PLUGIN,
@@ -265,3 +284,104 @@ class TestPlugins:
         assert run is not None and run.entryPointSet is FROM_REPORT
         # The run is closed even when Arelle raises.
         assert TaxonomyInfoRunRegistry.get(options.runToken) is None
+
+
+class TestCapabilitiesBecomePlugins:
+    def makeProcessor(self, **kwargs: Any) -> ArelleReportProcessor:
+        return ArelleReportProcessor(taxonomyPackages=[Path("a.zip")], **kwargs)
+
+    def optionsSeen(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        processor: ArelleReportProcessor,
+        call: str,
+        source: Any,
+    ) -> Any:
+        seen: list[Any] = []
+
+        def fakeRun(source: Any, options: Any, responseZipStream: Any = None) -> Any:
+            seen.append(options)
+            raise StopIteration
+
+        monkeypatch.setattr(processor, "_run", fakeRun)
+        with pytest.raises(StopIteration):
+            getattr(processor, call)(
+                source, *([Path("t.json")] if call.endswith("Taxonomy") else [])
+            )
+        (options,) = seen
+        return options
+
+    @pytest.mark.parametrize("call", ["generateXbrlJson", "validateReportPackage"])
+    def test_a_document_set_gets_the_document_set_plugin(
+        self, monkeypatch: pytest.MonkeyPatch, call: str
+    ) -> None:
+        options = self.optionsSeen(
+            monkeypatch, self.makeProcessor(), call, inlinePackage(documents=2)
+        )
+        assert "inlineXbrlDocumentSet" in (options.plugins or "").split("|")
+
+    def test_detected_capabilities_add_to_the_json_and_taxonomy_plugins(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from mireport.arelle import taxonomy_info
+
+        edgar = tmp_path / "EDGAR" / "transform"
+        edgar.mkdir(parents=True)
+        (edgar / "__init__.py").write_text("")
+        options = self.optionsSeen(
+            monkeypatch,
+            self.makeProcessor(pluginDirectory=tmp_path),
+            "generateXbrlJsonWithTaxonomy",
+            inlinePackage(sec=True),
+        )
+        assert options.plugins.split("|") == [
+            INLINE_DOCUMENT_SET_PLUGIN,
+            "saveLoadableOIM",
+            taxonomy_info.__file__,
+            str(edgar),
+        ]
+
+    def test_a_plain_report_gets_no_extra_plugins(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        options = self.optionsSeen(
+            monkeypatch, self.makeProcessor(), "validateReportPackage", inlinePackage()
+        )
+        assert options.plugins.split("|") == [INLINE_DOCUMENT_SET_PLUGIN]
+
+    def test_explicit_capabilities_replace_detection(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        processor = self.makeProcessor(capabilities=[])
+        options = self.optionsSeen(
+            monkeypatch, processor, "validateReportPackage", inlinePackage(documents=2)
+        )
+        # The document set plug-in is on any run that may load Inline XBRL anyway.
+        assert options.plugins.split("|") == [INLINE_DOCUMENT_SET_PLUGIN]
+
+    def test_the_plugin_directory_comes_from_the_environment(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        edgar = tmp_path / "EDGAR" / "transform"
+        edgar.mkdir(parents=True)
+        (edgar / "__init__.py").write_text("")
+        monkeypatch.setenv("MIREPORT_ARELLE_PLUGINS", str(tmp_path))
+        options = self.optionsSeen(
+            monkeypatch,
+            self.makeProcessor(),
+            "validateReportPackage",
+            inlinePackage(sec=True),
+        )
+        assert options.plugins.split("|") == [INLINE_DOCUMENT_SET_PLUGIN, str(edgar)]
+
+    def test_a_missing_plugin_fails_before_arelle_runs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("MIREPORT_ARELLE_PLUGINS", raising=False)
+        processor = self.makeProcessor()
+        ran: list[bool] = []
+        monkeypatch.setattr(processor, "_run", lambda *a, **k: ran.append(True))
+        with pytest.raises(MissingPluginError, match="EDGAR"):
+            processor.validateReportPackage(inlinePackage(sec=True))
+        assert not ran
+        assert ArelleCapability.SEC_INLINE_TRANSFORMS
