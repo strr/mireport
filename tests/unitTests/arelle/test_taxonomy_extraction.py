@@ -2171,6 +2171,8 @@ class TestExtractRunsEveryPhase:
 
         assert ran == [p for p in self.PHASES if p != "extractDimensionDefinitions"]
         assert [d.text for d in collectedDiagnostics(token)] == ["dimension problem"]
+
+
 class TestCheckBaseHygieneOption:
     ELR = "https://example.com/elr"
 

@@ -6,8 +6,8 @@ tests/integrationTests/test_taxonomy_info_regeneration.py; these tests cover
 the narrowing/consistency logic using lightweight stubs.
 """
 
-from types import SimpleNamespace
 import logging
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
 

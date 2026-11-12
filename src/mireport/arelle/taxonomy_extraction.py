@@ -1340,9 +1340,7 @@ class TaxonomyInfoExtractor:
                         if q not in seen
                     ]
                     existing["primaryItems"].extend(added)
-                    primaryItemsByHypercube[rel.targetQName].update(
-                        q for _, q in added
-                    )
+                    primaryItemsByHypercube[rel.targetQName].update(q for _, q in added)
                     continue
                 if not rel.isClosed:
                     self.diagnostics.emit(

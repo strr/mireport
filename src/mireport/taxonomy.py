@@ -1466,6 +1466,8 @@ def _getExplicitDimensionForDomainMember(
                 f"{', '.join(str(concept.qname) for concept in ordered)}",
                 candidates=ordered,
             )
+
+
 @dataclass(frozen=True, slots=True)
 class AnchoringRelationship:
     """One ESEF wider-narrower (anchoring) arc, in the direction declared:

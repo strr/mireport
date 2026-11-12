@@ -1,7 +1,7 @@
 """Unit tests for support.py's Arelle session/QName support classes."""
 
 import json
-from typing import cast
+from typing import Any, ClassVar, cast
 
 import pytest
 from arelle.ModelValue import QName
@@ -499,11 +499,14 @@ class TestBootstrapDefaultBoundNamespace:
 
 
 class TestStructuredArelleMessages:
-    RECORD = {
+    RECORD: ClassVar[dict[str, Any]] = {
         "code": "calc11e:inconsistentCalculationUsingRounding",
         "level": "inconsistency",
         "refs": [
-            {"href": "a.html#f-1", "properties": [["QName", "ifrs-full:ComprehensiveIncome"]]},
+            {
+                "href": "a.html#f-1",
+                "properties": [["QName", "ifrs-full:ComprehensiveIncome"]],
+            },
             {"href": "a.html#f-2", "properties": [["QName", "ifrs-full:ProfitLoss"]]},
             {"href": "a.html#f-3", "properties": [["QName", "ifrs-full:ProfitLoss"]]},
             {"href": "a.html#x", "properties": [["file", "a.html"]]},
@@ -529,7 +532,10 @@ class TestStructuredArelleMessages:
             "linkrole": "http://example.com/role/Statement",
         }
         # The args' concept, then the refs' concepts, each once, in order.
-        assert message.concepts == ("ifrs-full:ComprehensiveIncome", "ifrs-full:ProfitLoss")
+        assert message.concepts == (
+            "ifrs-full:ComprehensiveIncome",
+            "ifrs-full:ProfitLoss",
+        )
         # The text is what it always was.
         assert message.messageText.startswith(
             "[calc11e:inconsistentCalculationUsingRounding] Calculation inconsistent"

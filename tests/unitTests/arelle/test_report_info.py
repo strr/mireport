@@ -245,6 +245,7 @@ class TestPlugins:
         )
         assert not result.has_json
         assert result.has_exceptions
+
     def test_xbrl_json_with_taxonomy_loads_both_plugins_in_one_run(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
