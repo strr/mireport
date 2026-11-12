@@ -57,6 +57,7 @@ def callArelleForTaxonomyInfo(
     utr_json_path: Path | str | None = None,
     *,
     writeDataDespiteErrors: bool = False,
+    check_base_hygiene: bool = True,
 ) -> ArelleProcessingResult:
     try:
         entryPointSet = entryPointSetOf(entry_point)
@@ -69,6 +70,7 @@ def callArelleForTaxonomyInfo(
     pluginOptions: dict[str, RuntimeOptionValue] = {
         "taxonomyDataFile": str(taxonomy_json_path),
         "runToken": runToken,
+        "checkBaseHygiene": check_base_hygiene,
     }
     if writeDataDespiteErrors:
         pluginOptions["writeDataDespiteErrors"] = True

@@ -332,7 +332,7 @@ class TaxonomyInfoExtractor:
         # still runs, so the diagnostics list everything that needs fixing.
         # Dimension defaults come before the other dimension-related phases
         # (used by them).
-        for phase in (
+        phases = [
             self.extractPresentation,
             self.extractCalculation,
             self.extractAnchoring,
@@ -342,8 +342,12 @@ class TaxonomyInfoExtractor:
             self.reportDomainMemberOnlyLinkroleRoots,
             self.extractConceptsAndMetadata,
             self.extractReferences,
-            self.reportIsolatedConcepts,
-        ):
+        ]
+        # Base hygiene (isolated concepts) is the taxonomy author's concern, so
+        # report processing turns it off via the checkBaseHygiene plugin option.
+        if getattr(self.options, "checkBaseHygiene", True):
+            phases.append(self.reportIsolatedConcepts)
+        for phase in phases:
             with self.collectingInconsistencies():
                 phase()
 

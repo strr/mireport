@@ -256,6 +256,7 @@ class TestPlugins:
         ]
         assert options.saveLoadableOIM == "report.json"
         assert options.taxonomyDataFile == str(target)
+        assert options.checkBaseHygiene is False
         assert options.formulaAction == "none"
         assert options.validate is True
         assert options.abortOnMajorError is True

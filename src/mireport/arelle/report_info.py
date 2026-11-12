@@ -302,6 +302,7 @@ class ArelleReportProcessor:
                     "saveLoadableOIM": "report.json",
                     "taxonomyDataFile": str(taxonomyDataFile),
                     "runToken": token,
+                    "checkBaseHygiene": False,
                 },
                 abortOnMajorError=True,
             )
