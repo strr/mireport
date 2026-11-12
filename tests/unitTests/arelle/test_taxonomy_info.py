@@ -76,8 +76,10 @@ class TestRunTaxonomyInfo:
         options = SimpleNamespace(taxonomyDataFile=str(jsonPath), utrValidate=False)
         if writeDataDespiteErrors is not None:
             options.writeDataDespiteErrors = writeDataDespiteErrors
+        # A model with no facts: invalid-fact reporting finds nothing to say.
+        modelXbrl = SimpleNamespace(factsInInstance=[])
         taxonomy_info.runTaxonomyInfo(
-            cast(Any, cntlr), cast(Any, options), cast(Any, None)
+            cast(Any, cntlr), cast(Any, options), cast(Any, modelXbrl)
         )
         return cntlr, jsonPath
 
