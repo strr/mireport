@@ -982,6 +982,44 @@ class StubHypercubeDimensionRelSet:
         return self._relsFrom.get(id(concept), [])
 
 
+class TestGetDomainMembersForExplicitDimensionWithoutDomain:
+    """ESEF's esma_technical:NullDimension (a hypercube's only dimension, used to block
+    default use of line items) has no dimension-domain arcs at all: legal, and so
+    absent from rootConcepts() -- unlike a dimension that is a domain's target."""
+
+    ELR = "https://example.com/elr"
+
+    def members(
+        self, dimension: StubConcept, relSet: StubHypercubeDimensionRelSet
+    ) -> tuple[list[Any], list[ArelleDiagnostic]]:
+        extractor, token = makeExtractor({}, {self.ELR: relSet})
+        extractor.dimensionDefaults = {}
+        result = extractor.getDomainMembersForExplicitDimension(
+            cast(ModelConcept, dimension), self.ELR
+        )
+        return result, collectedDiagnostics(token)
+
+    def test_dimension_with_no_dimension_domain_arcs_has_no_members(self) -> None:
+        dimension = StubConcept(qn("NullDimension"), isExplicitDimension=True)
+        other = StubConcept(qn("OtherDimension"), isExplicitDimension=True)
+        domain = StubConcept(qn("Domain"))
+        relSet = StubHypercubeDimensionRelSet(
+            roots=[other], relsFrom={id(other): [conceptRel(domain)]}
+        )
+        result, diagnostics = self.members(dimension, relSet)
+        assert result == []
+        assert [d.level for d in diagnostics] == [logging.WARNING]
+        assert "no dimension-domain relationships" in diagnostics[0].text
+
+    def test_dimension_that_is_a_domain_target_is_still_an_error(self) -> None:
+        dimension = StubConcept(qn("Misused"), isExplicitDimension=True)
+        relSet = StubHypercubeDimensionRelSet(
+            roots=[], relsFrom={}, targets={id(dimension)}
+        )
+        with pytest.raises(ArelleModelInconsistency, match="not a root"):
+            self.members(dimension, relSet)
+
+
 class TestGetDimensions:
     ELR = "https://example.com/elr"
 
@@ -1709,6 +1747,11 @@ class StubDimensionDomainRelSet:
     def hasRelationshipsFrom(self, concept: Any) -> bool:
         return bool(self._relsFrom.get(id(concept)))
 
+    def hasRelationshipsTo(self, concept: Any) -> bool:
+        return any(
+            rel.target is concept for rels in self._relsFrom.values() for rel in rels
+        )
+
     def relationshipsFrom(self, concept: Any) -> list[ConceptRelationship]:
         return self._relsFrom.get(id(concept), [])
 
@@ -1729,25 +1772,26 @@ class TestExplicitDimensionWithoutDomain:
         )
         return result, collectedDiagnostics(token)
 
-    def test_dimension_with_no_dimension_domain_relationships_is_an_error_diagnostic(
+    def test_dimension_with_no_dimension_domain_relationships_is_a_warning(
         self,
     ) -> None:
-        # What a typed axis missing xbrldt:typedDomainRef looks like: by
-        # definition an explicit dimension, but with no domain.
+        # ESEF's NullDimension looks like this, and so does a typed axis
+        # missing xbrldt:typedDomainRef: by definition an explicit dimension,
+        # but with no domain. A warning, so that ESEF taxonomies still bake.
         axis = StubConcept(qn("SubsidiaryTypedAxis"), isExplicitDimension=True)
         result, diagnostics = self.getDomainMembers(
             axis, StubDimensionDomainRelSet({}, roots=[])
         )
         assert result == []
         (diagnostic,) = diagnostics
-        assert diagnostic.level == logging.ERROR
+        assert diagnostic.level == logging.WARNING
         assert diagnostic.elr == self.ELR
         assert diagnostic.concepts == (qn("SubsidiaryTypedAxis"),)
         assert "no dimension-domain relationships" in diagnostic.text
         assert diagnostic.hint is not None
         assert "typedDomainRef" in diagnostic.hint
 
-    def test_dimension_beside_other_roots_with_no_domain_is_still_an_error_diagnostic(
+    def test_dimension_beside_other_roots_with_no_domain_is_still_a_warning(
         self,
     ) -> None:
         axis = StubConcept(qn("SubsidiaryTypedAxis"), isExplicitDimension=True)
@@ -1760,7 +1804,7 @@ class TestExplicitDimensionWithoutDomain:
         result, diagnostics = self.getDomainMembers(axis, relSet)
         assert result == []
         (diagnostic,) = diagnostics
-        assert diagnostic.level == logging.ERROR
+        assert diagnostic.level == logging.WARNING
         assert "no dimension-domain relationships" in diagnostic.text
 
     def test_dimension_that_is_a_target_of_another_dimension_is_still_inconsistent(
@@ -1776,6 +1820,17 @@ class TestExplicitDimensionWithoutDomain:
                 id(other): [conceptRel(axis, arcrole=XbrlConst.dimensionDomain)],
                 id(axis): [conceptRel(member, arcrole=XbrlConst.dimensionDomain)],
             },
+            roots=[other],
+        )
+        with pytest.raises(ArelleModelInconsistency, match="not a root"):
+            self.getDomainMembers(axis, relSet)
+
+    def test_dimension_that_is_only_a_target_is_still_inconsistent(self) -> None:
+        # No outgoing arcs, but some arc targets it: misused, not domain-less.
+        axis = StubConcept(qn("Misused"), isExplicitDimension=True)
+        other = StubConcept(qn("OtherAxis"), isExplicitDimension=True)
+        relSet = StubDimensionDomainRelSet(
+            {id(other): [conceptRel(axis, arcrole=XbrlConst.dimensionDomain)]},
             roots=[other],
         )
         with pytest.raises(ArelleModelInconsistency, match="not a root"):

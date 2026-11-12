@@ -424,13 +424,18 @@ class TaxonomyInfoExtractor:
 
         dimensionDomainRoots = dimensionDomainRelSet.rootConcepts()
         if explicitDimension not in dimensionDomainRoots:
-            if not dimensionDomainRelSet.hasRelationshipsFrom(explicitDimension):
-                # Valid XBRL Dimensions, but useless to us. Most likely a typed
-                # dimension that has lost its xbrldt:typedDomainRef, which
-                # makes it explicit by definition. Report it and carry on so
-                # that every such dimension is reported in one run.
+            if not dimensionDomainRelSet.hasRelationshipsFrom(
+                explicitDimension
+            ) and not dimensionDomainRelSet.hasRelationshipsTo(explicitDimension):
+                # Valid XBRL Dimensions: a dimension with no domain has no
+                # members. ESEF's esma_technical:NullDimension (a hypercube's
+                # only dimension, used to block default use of line items) is
+                # one, so this cannot be an error or no ESEF taxonomy bakes.
+                # It may also be a typed dimension that has lost its
+                # xbrldt:typedDomainRef, so say so. Only a dimension that is
+                # some arc's target is malformed (raised below).
                 self.diagnostics.emit(
-                    ArelleDiagnostic.error(
+                    ArelleDiagnostic.warning(
                         "Explicit dimension has no dimension-domain relationships",
                         elr=elrUri,
                         concepts=(qnameOf(explicitDimension),),
