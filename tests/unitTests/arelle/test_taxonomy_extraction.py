@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from arelle import XbrlConst
+from arelle import ModelDocument, XbrlConst
 from arelle.Cntlr import Cntlr
 from arelle.ModelDtsObject import ModelConcept
 from arelle.ModelValue import QName
@@ -39,7 +39,7 @@ from mireport.arelle.taxonomy_extraction import (
     TaxonomyInfoExtractor,
     writeDataFile,
 )
-from mireport.arelle.taxonomy_info_run import TaxonomyInfoRunRegistry
+from mireport.arelle.taxonomy_info_run import FROM_REPORT, TaxonomyInfoRunRegistry
 from mireport.entrypoints import entryPointSetOf
 from mireport.exceptions import TaxonomyException
 from mireport.taxonomy import CalculationArcrole, Concept, Taxonomy
@@ -1752,6 +1752,106 @@ class TestEntryPointSetForJSON:
             )
         finally:
             assert TaxonomyInfoRunRegistry.close(token).diagnostics == []
+
+    class Doc:
+        """A document as the extractor sees it: hashable, unlike SimpleNamespace,
+        as referencesDocument keys must be."""
+
+        def __init__(
+            self,
+            uri: str,
+            type: ModelDocument.Type = ModelDocument.Type.SCHEMA,
+            references: dict[Any, Any] | None = None,
+        ) -> None:
+            self.uri = uri
+            self.type = type
+            self.referencesDocument = references or {}
+
+    @staticmethod
+    def ref(qname: QName) -> SimpleNamespace:
+        return SimpleNamespace(referringModelObject=SimpleNamespace(qname=qname))
+
+    def reportExtractor(self, *docs: Doc) -> tuple[TaxonomyInfoExtractor, str]:
+        token = TaxonomyInfoRunRegistry.open(entryPointSet=FROM_REPORT)
+        extractor = TaxonomyInfoExtractor(
+            cast(Cntlr, StubCntlr()),
+            cast(RuntimeOptions, SimpleNamespace(runToken=token, entrypointFile=None)),
+            cast(
+                ModelXbrl,
+                SimpleNamespace(
+                    qnameConcepts={},
+                    qnameTypes={},
+                    urlDocs={d.uri: d for d in docs},
+                ),
+            ),
+        )
+        return extractor, token
+
+    def test_a_reports_own_run_is_the_reports_taxonomy_references(self) -> None:
+        # generateXbrlJsonWithTaxonomy: the schemaRefs and linkbaseRefs of an
+        # instance, an ix document or (where Arelle hangs them for an inline
+        # document set) the set. Every one counts; what a schema imports does not.
+        extension = self.Doc("http://example.com/xbrl/2025/ext.xsd")
+        base = self.Doc(ENTRY_POINT)
+        imported = self.Doc("https://example.com/imported.xsd")
+        extension.referencesDocument[imported] = SimpleNamespace(
+            referringModelObject=SimpleNamespace(qname=XbrlConst.qnXsdImport)
+        )
+        labels = self.Doc(self.LABELS, ModelDocument.Type.LINKBASE)
+        first = self.Doc(
+            "file:///r/report-1.xhtml",
+            ModelDocument.Type.INLINEXBRL,
+            {
+                extension: self.ref(XbrlConst.qnLinkSchemaRef),
+                base: self.ref(XbrlConst.qnLinkSchemaRef),
+            },
+        )
+        second = self.Doc(
+            "file:///r/report-2.xhtml",
+            ModelDocument.Type.INLINEXBRLDOCUMENTSET,
+            {
+                base: self.ref(XbrlConst.qnLinkSchemaRef),
+                labels: self.ref(XbrlConst.qnLinkLinkbaseRef),
+            },
+        )
+        extractor, token = self.reportExtractor(
+            first, second, extension, base, imported, labels
+        )
+        try:
+            assert extractor.entryPointSetForJSON() == sorted(
+                [extension.uri, ENTRY_POINT, self.LABELS]
+            )
+        finally:
+            assert TaxonomyInfoRunRegistry.close(token).diagnostics == []
+
+    def test_a_report_referencing_no_taxonomy_raises(self) -> None:
+        extractor, token = self.reportExtractor(
+            self.Doc("file:///r/report.xbrl", ModelDocument.Type.INSTANCE)
+        )
+        try:
+            with pytest.raises(ArelleRelatedException, match="taxonomy references"):
+                extractor.entryPointSetForJSON()
+        finally:
+            TaxonomyInfoRunRegistry.close(token)
+
+    def test_a_report_referencing_a_schema_by_path_raises(self) -> None:
+        # Legal XBRL 2.1, but a path has no identity outside this report: a
+        # filing's own extension is named by URL and its package's catalog
+        # maps it, so ask for that rather than invent one.
+        local = self.Doc("/r/report.zip/r/ext.xsd")
+        extractor, token = self.reportExtractor(
+            self.Doc(
+                "/r/report.zip/r/report.xhtml",
+                ModelDocument.Type.INLINEXBRL,
+                {local: self.ref(XbrlConst.qnLinkSchemaRef)},
+            ),
+            local,
+        )
+        try:
+            with pytest.raises(ArelleRelatedException, match="absolute URI.*catalog"):
+                extractor.entryPointSetForJSON()
+        finally:
+            TaxonomyInfoRunRegistry.close(token)
 
     def test_without_a_run_is_the_entrypoint_file_with_a_warning(self) -> None:
         # Plain arelleCmdLine use: nothing tells the plugin about imported

@@ -14,18 +14,30 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import ClassVar
+from enum import Enum
+from typing import ClassVar, Final
 
 from mireport.arelle.diagnostics import ArelleDiagnostic
 from mireport.entrypoints import EntryPointSet
 
 
+class FromReport(Enum):
+    """For a report's own run (ArelleReportProcessor.generateXbrlJsonWithTaxonomy):
+    the entry point set is the report's taxonomy references, its schemaRefs and
+    linkbaseRefs, which only the plugin sees once the report is loaded."""
+
+    FROM_REPORT = "fromReport"
+
+
+FROM_REPORT: Final = FromReport.FROM_REPORT
+
+
 @dataclass
 class TaxonomyInfoRun:
-    """In: the documents that together form the entry point.
+    """In: the documents that together form the entry point, or FROM_REPORT.
     Out: the diagnostics the plugin raised."""
 
-    entryPointSet: EntryPointSet
+    entryPointSet: EntryPointSet | FromReport
     diagnostics: list[ArelleDiagnostic] = field(default_factory=list)
 
 
@@ -33,7 +45,7 @@ class TaxonomyInfoRunRegistry:
     _registry: ClassVar[dict[str, TaxonomyInfoRun]] = {}
 
     @classmethod
-    def open(cls, *, entryPointSet: EntryPointSet) -> str:
+    def open(cls, *, entryPointSet: EntryPointSet | FromReport) -> str:
         token = uuid.uuid4().hex
         cls._registry[token] = TaxonomyInfoRun(entryPointSet=entryPointSet)
         return token

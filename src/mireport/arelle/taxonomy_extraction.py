@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, NamedTuple
 if TYPE_CHECKING:
     from typing import Any
 
-from arelle import XbrlConst
+from arelle import ModelDocument, XbrlConst
 from arelle.Cntlr import Cntlr
 from arelle.ModelDtsObject import ModelConcept, ModelRoleType
 from arelle.ModelValue import QName
@@ -44,8 +44,26 @@ from mireport.arelle.support import (
     ArelleRelatedException,
     unique_list,
 )
-from mireport.arelle.taxonomy_info_run import TaxonomyInfoRun, TaxonomyInfoRunRegistry
-from mireport.entrypoints import entryPointSetOf
+from mireport.arelle.taxonomy_info_run import (
+    FROM_REPORT,
+    TaxonomyInfoRun,
+    TaxonomyInfoRunRegistry,
+)
+from mireport.entrypoints import EntryPointSet, entryPointSetOf
+from mireport.exceptions import TaxonomyException
+
+# A report's own documents, and the elements in them that name its taxonomy:
+# see TaxonomyInfoExtractor.reportEntryPointSet.
+_REPORT_DOCUMENT_TYPES = frozenset(
+    {
+        ModelDocument.Type.INSTANCE,
+        ModelDocument.Type.INLINEXBRL,
+        ModelDocument.Type.INLINEXBRLDOCUMENTSET,
+    }
+)
+_TAXONOMY_REFERENCES = frozenset(
+    {XbrlConst.qnLinkSchemaRef, XbrlConst.qnLinkLinkbaseRef}
+)
 
 # The UtrEntry attributes worth serialising (the UTR schema's primary key is
 # status + unitId).
@@ -243,11 +261,14 @@ class TaxonomyInfoExtractor:
 
     def entryPointSetForJSON(self) -> list[str]:
         """Every document of the entry point, as handed in by the caller's
-        run, in sorted order (the set has none). Without a run (plain
-        arelleCmdLine use) only the entrypointFile is known to be one:
+        run, in sorted order (the set has none); for a report's own run, the
+        report's taxonomy references (see reportEntryPointSet). Without a run
+        (plain arelleCmdLine use) only the entrypointFile is known to be one:
         imported files may or may not be entry-point documents, so they are
         not guessed at."""
         if self.run is not None:
+            if self.run.entryPointSet is FROM_REPORT:
+                return sorted(self.reportEntryPointSet())
             return sorted(self.run.entryPointSet)
         # RuntimeOptions.entrypointFile is Optional[str] (Arelle's types are
         # Any to mypy -- no py.typed -- so narrow it by hand).
@@ -262,6 +283,33 @@ class TaxonomyInfoExtractor:
             )
         )
         return sorted(entryPointSet)
+
+    def reportEntryPointSet(self) -> EntryPointSet:
+        """The documents the report's schemaRefs and linkbaseRefs name, across
+        every instance and inline document of it (Arelle hangs an inline
+        document set's on the set). As in an ESEF report package, a filing's
+        own extension is named by URL, its package's catalog mapping it to the
+        file inside; a reference by relative path, legal in XBRL 2.1, has no
+        identity outside the report and is refused rather than given one."""
+        documents = {
+            referenced.uri
+            for doc in self.modelXbrl.urlDocs.values()
+            if doc.type in _REPORT_DOCUMENT_TYPES
+            for referenced, reference in doc.referencesDocument.items()
+            if getattr(reference.referringModelObject, "qname", None)
+            in _TAXONOMY_REFERENCES
+        }
+        if not documents:
+            raise ArelleRelatedException("The report names no taxonomy references.")
+        try:
+            return entryPointSetOf(documents)
+        except TaxonomyException as e:
+            raise ArelleRelatedException(
+                f"The report's taxonomy references are its entry point set: {e}. "
+                "Name each by URL, as an ESEF report package does: the report "
+                "references it by that URL and the package's catalog.xml maps it "
+                "to the file inside."
+            ) from e
 
     @contextmanager
     def collectingInconsistencies(self) -> Iterator[None]:

@@ -22,6 +22,7 @@ from mireport.arelle.support import (
     ArelleRelatedException,
     ArelleVersionHolder,
 )
+from mireport.arelle.taxonomy_info_run import FROM_REPORT, TaxonomyInfoRunRegistry
 from mireport.filesupport import FilelikeAndFileName
 from mireport.report.reportpackage import buildReportPackage
 from mireport.version import VersionInformationTuple
@@ -208,6 +209,7 @@ class ArelleReportProcessor:
         *,
         calcs: str = "c11r",
         formulaAction: str | None = None,
+        abortOnMajorError: bool | None = None,
         plugins: Sequence[str] = (),
         pluginOptions: dict | None = None,
     ) -> RuntimeOptions:
@@ -229,6 +231,7 @@ class ArelleReportProcessor:
             validate=True,
             calcs=calcs,
             formulaAction=formulaAction,
+            abortOnMajorError=abortOnMajorError,
             utrValidate=True,
             validateDuplicateFacts="inconsistent",
             showOptions=False,
@@ -271,13 +274,58 @@ class ArelleReportProcessor:
         """Validate the report package with Arelle and, in the same session, have it
         write the report as xBRL-JSON (result.xbrl_json). This is Arelle's JSON, for a
         report whatever produced it; ours comes from mireport.xbrljson_writer."""
+        return self._generateXbrlJson(
+            source,
+            plugins=[INLINE_DOCUMENT_SET_PLUGIN, "saveLoadableOIM"],
+            pluginOptions={"saveLoadableOIM": "report.json"},
+        )
+
+    def generateXbrlJsonWithTaxonomy(
+        self, source: FilelikeAndFileName, taxonomyDataFile: Path | str
+    ) -> ArelleProcessingResult:
+        """The xBRL-JSON, and in the same Arelle run (so the DTS is loaded and
+        validated once) the baked taxonomy JSON of the report's DTS, written to
+        `taxonomyDataFile` by the taxonomy-info plugin. Its "entryPointSet" is the
+        report's own taxonomy references (see FromReport)."""
+        from mireport.arelle import taxonomy_info
+
+        token = TaxonomyInfoRunRegistry.open(entryPointSet=FROM_REPORT)
+        try:
+            result = self._generateXbrlJson(
+                source,
+                plugins=[
+                    INLINE_DOCUMENT_SET_PLUGIN,
+                    "saveLoadableOIM",
+                    taxonomy_info.__file__,
+                ],
+                pluginOptions={
+                    "saveLoadableOIM": "report.json",
+                    "taxonomyDataFile": str(taxonomyDataFile),
+                    "runToken": token,
+                },
+                abortOnMajorError=True,
+            )
+        finally:
+            run = TaxonomyInfoRunRegistry.close(token)
+        result.addDiagnostics(run.diagnostics)
+        return result
+
+    def _generateXbrlJson(
+        self,
+        source: FilelikeAndFileName,
+        *,
+        plugins: Sequence[str],
+        pluginOptions: dict,
+        abortOnMajorError: bool | None = None,
+    ) -> ArelleProcessingResult:
         jsonBytesIO = BytesIO()
         # The facts are the point here, not validation messages: formulas only
         # add time.
         options = self._makeOptions(
             formulaAction="none",
-            plugins=[INLINE_DOCUMENT_SET_PLUGIN, "saveLoadableOIM"],
-            pluginOptions={"saveLoadableOIM": "report.json"},
+            abortOnMajorError=abortOnMajorError,
+            plugins=plugins,
+            pluginOptions=pluginOptions,
         )
         result = self._run(source, options, jsonBytesIO)
         try:

@@ -226,3 +226,41 @@ class TestPlugins:
         )
         assert not result.has_json
         assert result.has_exceptions
+    def test_xbrl_json_with_taxonomy_loads_both_plugins_in_one_run(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from mireport.arelle import taxonomy_info
+        from mireport.arelle.taxonomy_info_run import (
+            FROM_REPORT,
+            TaxonomyInfoRunRegistry,
+        )
+
+        processor = ArelleReportProcessor()
+        seen: list[Any] = []
+        runs: list[Any] = []
+
+        def fakeRun(source: Any, options: Any, responseZipStream: Any = None) -> Any:
+            seen.append(options)
+            runs.append(TaxonomyInfoRunRegistry.get(options.runToken))
+            raise StopIteration
+
+        monkeypatch.setattr(processor, "_run", fakeRun)
+        target = tmp_path / "taxonomy.json"
+        with pytest.raises(StopIteration):
+            processor.generateXbrlJsonWithTaxonomy(object(), target)  # type: ignore[arg-type]
+        (options,) = seen
+        assert options.plugins.split("|") == [
+            INLINE_DOCUMENT_SET_PLUGIN,
+            "saveLoadableOIM",
+            taxonomy_info.__file__,
+        ]
+        assert options.saveLoadableOIM == "report.json"
+        assert options.taxonomyDataFile == str(target)
+        assert options.formulaAction == "none"
+        assert options.validate is True
+        assert options.abortOnMajorError is True
+        # A report's own run takes its entry point set from the report itself.
+        (run,) = runs
+        assert run is not None and run.entryPointSet is FROM_REPORT
+        # The run is closed even when Arelle raises.
+        assert TaxonomyInfoRunRegistry.get(options.runToken) is None
