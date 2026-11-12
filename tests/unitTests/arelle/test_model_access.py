@@ -7,6 +7,7 @@ the narrowing/consistency logic using lightweight stubs.
 """
 
 from types import SimpleNamespace
+import logging
 from typing import Any, cast
 from unittest.mock import MagicMock
 
@@ -16,6 +17,7 @@ from arelle.ModelDtsObject import ModelConcept, ModelRoleType
 from arelle.ModelValue import QName
 from arelle.ModelXbrl import ModelXbrl
 
+from mireport.arelle.diagnostics import ArelleDiagnostic
 from mireport.arelle.model_access import (
     ConceptRelationship,
     ConceptRelationshipSet,
@@ -107,6 +109,12 @@ class StubRelSet:
 
     def toModelObject(self, obj: Any) -> list[StubRel]:
         return self._toMap.get(id(obj), [])
+
+
+class StubRoleType:
+    def __init__(self, definition: str | None, usedOns: set[str]) -> None:
+        self.definition = definition
+        self.usedOns = usedOns
 
 
 class StubModelXbrl:
@@ -610,6 +618,27 @@ class TestValidatedModel:
         # e.g. the standard link role, which has no roleType.
         model = makeModel(StubModelXbrl(roleTypes={}))
         assert model.roleDefinition("http://www.xbrl.org/2003/role/link") is None
+
+    def test_role_definition_of_agreeing_duplicates_is_the_first(self) -> None:
+        # Called while emitting a diagnostic, so it must not raise for an ESEF
+        # role a company schema repeats -- nor spend roleType()'s one warning.
+        roleUri = "https://example.com/role"
+        a = SimpleNamespace(definition="[999999] Line items", usedOns={"x"})
+        b = SimpleNamespace(definition="[999999] Line items", usedOns={"x"})
+        model = makeModel(StubModelXbrl(roleTypes={roleUri: [a, b]}))
+        assert model.roleDefinition(roleUri) == "[999999] Line items"
+        warnings: list[Any] = []
+        assert model.roleType(roleUri, warnings.append) is a
+        assert len(warnings) == 1
+
+    def test_role_definition_of_disagreeing_duplicates_raises(self) -> None:
+        roleUri = "https://example.com/role"
+        a = SimpleNamespace(definition="one", usedOns={"x"})
+        b = SimpleNamespace(definition="two", usedOns={"x"})
+        model = makeModel(StubModelXbrl(roleTypes={roleUri: [a, b]}))
+        with pytest.raises(ArelleModelInconsistency):
+            model.roleDefinition(roleUri)
+
     def test_declared_role_type_returns_single_match(self) -> None:
         roleUri = "https://example.com/role"
         roleType = object()
@@ -622,6 +651,45 @@ class TestValidatedModel:
     ) -> None:
         model = makeModel(StubModelXbrl(roleTypes=roleTypes))
         assert model.declaredRoleType("https://example.com/role") is None
+
+    def test_role_type_dedupes_agreeing_duplicates_with_one_warning(self) -> None:
+        roleUri = "https://example.com/role"
+        first = StubRoleType("a role", {"link:definitionLink"})
+        second = StubRoleType("a role", {"link:definitionLink"})
+        model = makeModel(StubModelXbrl(roleTypes={roleUri: [first, second]}))
+        emitted: list[ArelleDiagnostic] = []
+        assert model.roleType(roleUri, emitted.append) is cast(ModelRoleType, first)
+        assert model.roleType(roleUri, emitted.append) is cast(ModelRoleType, first)
+        assert len(emitted) == 1
+        assert emitted[0].level == logging.WARNING
+        assert roleUri in emitted[0].format()
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            StubRoleType("another definition", {"link:definitionLink"}),
+            StubRoleType("a role", {"link:calculationLink"}),
+        ],
+        ids=["definition", "usedOn"],
+    )
+    def test_role_type_raises_on_disagreeing_duplicates(
+        self, other: StubRoleType
+    ) -> None:
+        roleUri = "https://example.com/role"
+        first = StubRoleType("a role", {"link:definitionLink"})
+        model = makeModel(StubModelXbrl(roleTypes={roleUri: [first, other]}))
+        with pytest.raises(ArelleModelInconsistency):
+            model.roleType(roleUri, lambda d: None)
+
+    def test_declared_role_type_dedupes_agreeing_duplicates(self) -> None:
+        roleUri = "https://example.com/role"
+        first = StubRoleType("a role", set())
+        model = makeModel(
+            StubModelXbrl(roleTypes={roleUri: [first, StubRoleType("a role", set())]})
+        )
+        assert model.declaredRoleType(roleUri, lambda d: None) is cast(
+            ModelRoleType, first
+        )
 
     def test_declared_role_type_raises_on_two(self) -> None:
         roleUri = "https://example.com/role"
