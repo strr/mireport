@@ -1172,20 +1172,16 @@ class TestReportHypercubesForLinkrole:
 
 
 class TestExtractDimensionDefinitionsHypercubeCollision:
-    """Two different root primary items targeting the same hypercube in one
-    ELR is a shape mireport doesn't understand (which root's primary items
-    apply?) and would otherwise silently overwrite the first root's cube
-    entry -- extractDimensionDefinitions() reports it as an error and records
-    no cube for that ELR rather than guess."""
+    """Several root primary items targeting the same hypercube in one ELR (ESEF's
+    LineItemsNotDimensionallyQualified) are one cube over all their primary items,
+    if the arcs agree on what defines the cube; if they do not, there is no one cube
+    to record, and extractDimensionDefinitions() must give up rather than guess."""
 
     ELR = "https://example.com/elr"
 
-    def test_two_roots_targeting_same_hypercube_is_an_error_diagnostic(self) -> None:
-        rootA = StubConcept(qn("RootA"))
-        rootB = StubConcept(qn("RootB"))
-        table = StubConcept(qn("Table"), isHypercubeItem=True)
-        relA = conceptRel(table)
-        relB = conceptRel(table)
+    def extract(
+        self, relA: ConceptRelationship, relB: ConceptRelationship, rootA, rootB
+    ) -> tuple[dict[str, Any], list[ArelleDiagnostic]]:
         allNotAllRelSet = StubHypercubeDimensionRelSet(
             roots=[rootA, rootB],
             relsFrom={id(rootA): [relA], id(rootB): [relB]},
@@ -1202,9 +1198,31 @@ class TestExtractDimensionDefinitionsHypercubeCollision:
             linkrolesByArcrole={XbrlConst.all: [self.ELR]},
         )
         extractor.extractDimensionDefinitions()
-        (diagnostic,) = collectedErrors(token)
-        assert "more than one root primary item" in diagnostic.text
-        assert qn("Table") not in extractor.taxonomyJson["dimensions"][self.ELR]
+        return extractor.taxonomyJson["dimensions"][self.ELR], collectedErrors(token)
+
+    def test_two_roots_with_the_same_arcs_are_one_cube_over_both(self) -> None:
+        rootA = StubConcept(qn("RootA"))
+        rootB = StubConcept(qn("RootB"))
+        table = StubConcept(qn("Table"), isHypercubeItem=True)
+        cubes, errors = self.extract(conceptRel(table), conceptRel(table), rootA, rootB)
+        assert errors == []
+        assert list(cubes) == [qn("Table")]
+        assert cubes[qn("Table")]["primaryItems"] == [
+            (0, qn("RootA")),
+            (0, qn("RootB")),
+        ]
+
+    def test_roots_whose_arcs_differ_are_inconsistent(self) -> None:
+        rootA = StubConcept(qn("RootA"))
+        rootB = StubConcept(qn("RootB"))
+        table = StubConcept(qn("Table"), isHypercubeItem=True)
+        relB = replace(conceptRel(table), isClosed=True)
+        # Raised inside the ELR, so reported as an error and nothing recorded
+        # for it -- see TestExtractDimensionDefinitionsContinuesPastBadElr.
+        cubes, errors = self.extract(conceptRel(table), relB, rootA, rootB)
+        (diagnostic,) = errors
+        assert "differ" in diagnostic.text
+        assert qn("Table") not in cubes
 
 
 class TestExtractDimensionDefinitionsContinuesPastBadElr:
