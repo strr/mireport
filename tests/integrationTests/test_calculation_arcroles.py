@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 from arelle import XbrlConst
+from tests.integrationTests.local_package import packagedEntryPoint
 
 from mireport.arelle.diagnostics import ArelleDiagnostic
 from mireport.arelle.taxonomy_info import callArelleForTaxonomyInfo
@@ -135,7 +136,8 @@ def singleArcroleLinks(arcrole: str) -> list[str]:
 
 def bake(tmp_path: Path, entry: Path) -> tuple[dict[str, Any], list[ArelleDiagnostic]]:
     output = tmp_path / "taxonomy.json"
-    result = callArelleForTaxonomyInfo(str(entry), [], output)
+    entryPoint, package = packagedEntryPoint(entry)
+    result = callArelleForTaxonomyInfo(entryPoint, [package], output)
     assert output.exists(), "\n".join(result.log_lines)
     errors = [m.messageText for m in result.messages if m.severity is Severity.ERROR]
     assert errors == []

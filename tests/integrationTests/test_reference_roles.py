@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from arelle import XbrlConst
+from tests.integrationTests.local_package import packagedEntryPoint
 
 from mireport.arelle.taxonomy_info import callArelleForTaxonomyInfo
 from mireport.conversionresults import Severity
@@ -123,7 +124,8 @@ def baked(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     entry = tmp_path / "rr.xsd"
     entry.write_text(SCHEMA, "utf-8")
     output = tmp_path / "taxonomy.json"
-    result = callArelleForTaxonomyInfo(str(entry), [], output)
+    entryPoint, package = packagedEntryPoint(entry)
+    result = callArelleForTaxonomyInfo(entryPoint, [package], output)
     assert output.exists(), "\n".join(result.log_lines)
     errors = [m.messageText for m in result.messages if m.severity is Severity.ERROR]
     assert errors == []
