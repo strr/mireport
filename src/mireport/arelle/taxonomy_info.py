@@ -141,6 +141,20 @@ def runTaxonomyInfo(
     *args: Any,
     **kwargs: Any,
 ) -> None:
+    """Arelle prints a plug-in's traceback to stderr but gives its caller nothing in
+    the log, so a failure here is also logged, as an error, with its type and text."""
+    try:
+        _runTaxonomyInfo(cntlr, options, modelXbrl)
+    except Exception as exc:
+        cntlr.addToLog(
+            f"{PLUGIN_NAME} failed: {type(exc).__name__}: {exc}", level=logging.ERROR
+        )
+        raise
+
+
+def _runTaxonomyInfo(
+    cntlr: Cntlr, options: RuntimeOptions, modelXbrl: ModelXbrl
+) -> None:
     start_ns = time.perf_counter_ns()
     cntlr.addToLog(f"{PLUGIN_INFO} starting.")
     pdata = pluginData(cntlr)

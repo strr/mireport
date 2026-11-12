@@ -175,3 +175,23 @@ def test_the_bootstrap_leaves_out_the_oim_xbrl_prefix() -> None:
     """Taxonomies bake the bootstrap's bindings; xbrl belongs to xBRL-JSON documents,
     whose writer binds it."""
     assert XBRL_NS not in getBootstrapQNameMaker().namespacePrefixesMap.values()
+
+
+def test_valid_qname_with_a_combining_mark(qname_maker: QNameMaker) -> None:
+    # "a" + U+0300 (a combining grave accent): an XML name character, as in a real ESEF
+    # filing's concept "...AttivitàFinanziarie"
+    assert qname_maker.isValidQName("foo:AttivitàFinanziarie")
+
+
+def test_valid_qname_with_non_ascii_letters(qname_maker: QNameMaker) -> None:
+    assert qname_maker.isValidQName("foo:Ünternehmen")
+    assert qname_maker.isValidQName("foo:売上高")
+
+
+def test_a_combining_mark_cannot_start_a_name(qname_maker: QNameMaker) -> None:
+    assert not qname_maker.isValidQName("foo:̀Accent")
+
+
+def test_a_digit_still_cannot_start_a_name(qname_maker: QNameMaker) -> None:
+    assert not qname_maker.isValidQName("foo:1Thing")
+    assert not qname_maker.isValidQName("foo:٣Thing")  # an Arabic-Indic digit
