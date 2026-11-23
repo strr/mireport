@@ -14,6 +14,9 @@ from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from arelle.XbrlConst import DEFAULT_TARGET
+from lxml import etree
+
 from mireport.arelle.support import ArelleRelatedException
 from mireport.filesupport import FilelikeAndFileName
 
@@ -52,6 +55,16 @@ def default_plugin_directory() -> Path | None:
     return Path(configured) if configured else None
 
 
+def _is_report_document(info: zipfile.ZipInfo) -> bool:
+    """A file under the package's reports/ with an (X)HTML suffix."""
+    path = PurePosixPath(info.filename)
+    return (
+        not info.is_dir()
+        and "reports" in path.parts[:-1]
+        and path.suffix.lower() in _INLINE_DOCUMENT_SUFFIXES
+    )
+
+
 def _inline_document_heads(package: FilelikeAndFileName) -> list[bytes]:
     """The start of each inline XBRL document in the package's reports."""
     stream = BytesIO(package.fileContent)
@@ -60,10 +73,7 @@ def _inline_document_heads(package: FilelikeAndFileName) -> list[bytes]:
     heads: list[bytes] = []
     with zipfile.ZipFile(stream) as zf:
         for info in zf.infolist():
-            path = PurePosixPath(info.filename)
-            if info.is_dir() or "reports" not in path.parts[:-1]:
-                continue
-            if path.suffix.lower() not in _INLINE_DOCUMENT_SUFFIXES:
+            if not _is_report_document(info):
                 continue
             with zf.open(info) as f:
                 head = f.read(_HEAD_BYTES)
@@ -81,6 +91,36 @@ def detect_capabilities(package: FilelikeAndFileName) -> frozenset[ArelleCapabil
     if any(_SEC_TRANSFORMATION_NAMESPACE in head for head in heads):
         found.add(ArelleCapability.SEC_INLINE_TRANSFORMS)
     return frozenset(found)
+
+
+def inline_targets(package: FilelikeAndFileName) -> tuple[str, ...]:
+    """Every Inline XBRL target the package's reports declare, once each: the
+    default target (``ix:references`` with no ``target``) first, as Arelle's
+    ``DEFAULT_TARGET``, then the named ones sorted. Empty for a report that is
+    not Inline XBRL in a report package.
+
+    A UK filing, for example, has the UKSEF report as its default target and
+    FRC taxonomy tags as a second target, ``UKFRS``, with its own DTS."""
+    stream = BytesIO(package.fileContent)
+    if not zipfile.is_zipfile(stream):
+        return ()
+    references = [f"{{{ns.decode()}}}references" for ns in _INLINE_XBRL_NAMESPACES]
+    found: set[str] = set()
+    with zipfile.ZipFile(stream) as zf:
+        for info in zf.infolist():
+            if not _is_report_document(info):
+                continue
+            with zf.open(info) as f:
+                head = f.read(_HEAD_BYTES)
+            if not any(ns in head for ns in _INLINE_XBRL_NAMESPACES):
+                continue
+            with zf.open(info) as f:
+                for _event, element in etree.iterparse(
+                    f, events=("start",), tag=references, huge_tree=True
+                ):
+                    found.add(element.get("target") or DEFAULT_TARGET)
+    named = sorted(found - {DEFAULT_TARGET})
+    return (DEFAULT_TARGET, *named) if DEFAULT_TARGET in found else tuple(named)
 
 
 def plugins_for(

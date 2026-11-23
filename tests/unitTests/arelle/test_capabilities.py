@@ -11,9 +11,11 @@ from pathlib import Path
 import pytest
 
 from mireport.arelle.capabilities import (
+    DEFAULT_TARGET,
     ArelleCapability,
     MissingPluginError,
     detect_capabilities,
+    inline_targets,
     plugins_for,
 )
 from mireport.arelle.support import ArelleRelatedException
@@ -147,3 +149,52 @@ class TestPluginsFor:
 
     def test_missing_plugin_is_an_arelle_related_exception(self) -> None:
         assert issubclass(MissingPluginError, ArelleRelatedException)
+
+
+def inlineDocWithReferences(*targets: str | None, ix: str = IX) -> bytes:
+    """An inline document with one ix:references per target (None: no target
+    attribute, the default target), after a long body, as real reports have them."""
+    refs = "".join(
+        f"<ix:references{'' if t is None else f' target={t!r}'}>"
+        '<link:schemaRef xmlns:link="http://www.xbrl.org/2003/linkbase" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" '
+        f'xlink:href="https://example.com/{t or "default"}.xsd"/></ix:references>'
+        for t in targets
+    )
+    return (
+        f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="{ix}"><head/><body>'
+        + "x" * (_PAST_THE_HEAD)
+        + f'<div style="display:none"><ix:header>{refs}</ix:header></div>'
+        "</body></html>"
+    ).encode()
+
+
+_PAST_THE_HEAD = 70 * 1024
+
+
+class TestInlineTargets:
+    def test_a_report_with_one_unnamed_target_has_the_default_target(self) -> None:
+        pkg = package({"r/reports/a.xhtml": inlineDocWithReferences(None)})
+        assert inline_targets(pkg) == (DEFAULT_TARGET,)
+
+    def test_every_target_is_listed_once_default_first(self) -> None:
+        # The UK shape: the UKSEF report as the default target, FRC's tags as UKFRS.
+        pkg = package(
+            {
+                "r/reports/a.xhtml": inlineDocWithReferences(None, "UKFRS"),
+                "r/reports/b.xhtml": inlineDocWithReferences("UKFRS", "ANOTHER"),
+            }
+        )
+        assert inline_targets(pkg) == (DEFAULT_TARGET, "ANOTHER", "UKFRS")
+
+    def test_inline_xbrl_1_0_references_count_too(self) -> None:
+        pkg = package({"r/reports/a.htm": inlineDocWithReferences("T", ix=IX_1_0)})
+        assert inline_targets(pkg) == ("T",)
+
+    def test_a_package_with_no_inline_document_has_no_targets(self) -> None:
+        pkg = package({"r/reports/a.xbrl": b"<xbrl/>"})
+        assert inline_targets(pkg) == ()
+
+    def test_a_bare_file_has_no_targets(self) -> None:
+        bare = FilelikeAndFileName(fileContent=b"<xbrl/>", filename="r.xbrl")
+        assert inline_targets(bare) == ()
