@@ -142,7 +142,13 @@ def runTaxonomyInfo(
     **kwargs: Any,
 ) -> None:
     """Arelle prints a plug-in's traceback to stderr but gives its caller nothing in
-    the log, so a failure here is also logged, as an error, with its type and text."""
+    the log, so a failure here is also logged, as an error, with its type and text.
+
+    Arelle runs this for every Inline XBRL target it loaded, the report's own first.
+    Another target (a UK filing's UKFRS) has a DTS of its own and is skipped: the
+    bake is the report's."""
+    if getattr(modelXbrl, "isSupplementalIxdsTarget", False):
+        return
     try:
         _runTaxonomyInfo(cntlr, options, modelXbrl)
     except Exception as exc:

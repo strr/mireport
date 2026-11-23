@@ -65,6 +65,7 @@ class TestRunTaxonomyInfo:
         *,
         hasErrors: bool,
         writeDataDespiteErrors: bool | None = None,
+        supplemental: bool = False,
     ) -> tuple[StubCntlr, Path]:
         monkeypatch.setattr(
             taxonomy_info,
@@ -78,6 +79,8 @@ class TestRunTaxonomyInfo:
             options.writeDataDespiteErrors = writeDataDespiteErrors
         # A model with no facts: invalid-fact reporting finds nothing to say.
         modelXbrl = SimpleNamespace(factsInInstance=[])
+        if supplemental:
+            modelXbrl.isSupplementalIxdsTarget = True
         taxonomy_info.runTaxonomyInfo(
             cast(Any, cntlr), cast(Any, options), cast(Any, modelXbrl)
         )
@@ -117,6 +120,18 @@ class TestRunTaxonomyInfo:
             monkeypatch, tmp_path, hasErrors=True, writeDataDespiteErrors=False
         )
         assert not jsonPath.exists()
+
+    def test_skips_a_supplemental_inline_target(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arelle runs each plug-in for every Inline XBRL target it loaded, the
+        # report's own first. A second target (a UK filing's UKFRS) has a DTS of
+        # its own, which must not replace the report's bake.
+        cntlr, jsonPath = self.run(
+            monkeypatch, tmp_path, hasErrors=False, supplemental=True
+        )
+        assert not jsonPath.exists()
+        assert cntlr.pluginData is None
 
 
 class TestARunThatFails:

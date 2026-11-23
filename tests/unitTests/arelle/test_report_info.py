@@ -237,6 +237,21 @@ class TestPlugins:
         assert result.xbrl_json.filename == "report.json"
         assert result.xbrl_json.fileContent == b"{}"
 
+    def test_generating_xbrl_json_takes_the_reports_own_of_several_targets(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arelle writes report.json for every Inline XBRL target it loaded, the
+        # report's own (its primary model) first; a UK filing's UKFRS comes second.
+        response = BytesIO()
+        with zipfile.ZipFile(response, "w") as zf:
+            zf.writestr("report.json", b'{"target": "(default)"}')
+            with pytest.warns(UserWarning, match="Duplicate name"):
+                zf.writestr("report.json", b'{"target": "UKFRS"}')
+        _, result = self.runPlugins(
+            monkeypatch, "generateXbrlJson", self.PACKAGE, response
+        )
+        assert result.xbrl_json.fileContent == b'{"target": "(default)"}'
+
     def test_generating_xbrl_json_records_a_missing_json(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

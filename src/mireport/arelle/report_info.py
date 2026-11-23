@@ -49,11 +49,15 @@ INLINE_DOCUMENT_SET_PLUGIN = "inlineXbrlDocumentSet"
 
 def _singleFileFromResponseZip(stream: BytesIO, what: str) -> bytes:
     """Return the content of the single file Arelle wrote to its response
-    zip, raising if the zip does not contain exactly one file."""
+    zip, raising if the zip does not contain exactly one file.
+
+    A run that loaded several Inline XBRL targets writes the file once per target,
+    under the same name, the report's own (Arelle's primary model) first; that one
+    is returned."""
     stream.seek(0)
     with zipfile.ZipFile(stream, "r") as zf:
         entries = zf.infolist()
-        if len(entries) != 1:
+        if not entries or len({e.filename for e in entries}) != 1:
             raise ArelleRelatedException(
                 f"{what} has gone wrong. Zip contents: {zf.namelist()}"
             )
