@@ -8,7 +8,7 @@ authors = [
 ]
 
 dependencies = [
-    "aoix@git+https://code.blinkace.com/xbrl/aoix.git@strr/dev",
+    "aoix@git+https://code.blinkace.com/xbrl/aoix.git@37af06b4e2beb4ecdac0c95ab162a7b1c10dd17b",
     "arelle-release>=2.39.6",
     "babel>=2.17.0",
     "flask-session",
