@@ -84,6 +84,12 @@ def child(kind: TupleKind, concept: str) -> TupleChild:
 class TestTupleKinds:
     def test_no_tuples_gives_nothing(self) -> None:
         assert tuple_kinds(model(item("A", "1"))) == []
+
+    def test_an_empty_facts_in_instance_is_a_report_with_no_facts(self) -> None:
+        # Arelle's model always has factsInInstance; empty, it is not a cue to look
+        # elsewhere.
+        report: Any = SimpleNamespace(factsInInstance=set())
+        assert tuple_kinds(report) == []
         assert list(tuple_diagnostics(model(item("A", "1")))) == []
 
     def test_a_kind_names_its_children_and_what_each_could_be(self) -> None:
@@ -285,7 +291,7 @@ class TestInlineTuples:
         stray = self.nested(item("Revenue", "9", numeric=True), index=6)
         for fact in (outer, inner):
             fact.modelTupleFacts = []  # as Arelle leaves an inline tuple's
-        report = SimpleNamespace(
+        report: Any = SimpleNamespace(
             facts=[], factsInInstance={stray, share, m_name, inner, name, outer}
         )
         group, member = tuple_kinds(report)
@@ -300,7 +306,6 @@ class TestInlineTuples:
         parent.modelTupleFacts = []
         orphan = self.nested(item("GroupName", "G1"), index=2)
         orphan.get = lambda key: "t1" if key == "tupleRef" else None
-        (kind,) = tuple_kinds(
-            SimpleNamespace(facts=[], factsInInstance={parent, orphan})
-        )
+        report: Any = SimpleNamespace(facts=[], factsInInstance={parent, orphan})
+        (kind,) = tuple_kinds(report)
         assert [c.concept for c in kind.children] == ["ex:GroupName"]

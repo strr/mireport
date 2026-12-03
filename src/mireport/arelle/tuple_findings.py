@@ -95,9 +95,10 @@ def _is_tuple(fact: Any) -> bool:
 
 def _all_facts(modelXbrl: ModelXbrl) -> list[Any]:
     """Every fact of the report in document order: `factsInInstance`, a set, when the
-    model has it (a tuple's children are only there), else `facts`."""
+    model has it (a tuple's children are only there; empty, the report has no facts),
+    else `facts`."""
     found = getattr(modelXbrl, "factsInInstance", None)
-    facts = list(found) if found else list(modelXbrl.facts)
+    facts = list(found) if found is not None else list(modelXbrl.facts)
     return sorted(facts, key=lambda f: getattr(f, "objectIndex", 0))
 
 
